@@ -686,86 +686,161 @@ if st.session_state.page == "Dashboard":
             st.rerun()
 
 
+
 # =========================================================
-# AI CHATBOT
+# AI CHATBOT — TEXT + FILES + CAMERA + VOICE
 # =========================================================
 elif st.session_state.page == "AI Chatbot":
     st.markdown("""
         <div class="hero-title">AI <span>Assistant</span></div>
-        <div class="hero-subtitle">Ask questions, upload study material, and work through concepts with your AI learning companion.</div>
+        <div class="hero-subtitle">Ask questions, upload study material, capture photos, or speak directly with your AI learning companion.</div>
     """, unsafe_allow_html=True)
 
     col1, col2 = st.columns([2, 1], gap="large")
+
     with col1:
         study_mode = st.segmented_control(
-            "Response style", ["Normal Mode", "Study Mode"],
-            default=st.session_state.study_mode, key="study_mode_control"
+            "Response style",
+            ["Normal Mode", "Study Mode"],
+            default=st.session_state.study_mode,
+            key="study_mode_control"
         )
         if study_mode:
             st.session_state.study_mode = study_mode
+
     with col2:
         if st.session_state.study_mode == "Study Mode":
             marks_options = ["2 Marks", "5 Marks", "7 Marks", "10 Marks"]
             marks = st.selectbox(
-                "Answer format", marks_options,
+                "Answer format",
+                marks_options,
                 index=marks_options.index(st.session_state.answer_marks)
             )
             st.session_state.answer_marks = marks
 
-    with st.expander("＋  Attach files to your question", expanded=False):
-        st.caption("Upload PDFs or images and ask Intellecta to explain, summarize, extract, or analyze their content.")
-        chat_files = st.file_uploader(
-            "Choose PDF or image files", type=["pdf", "png", "jpg", "jpeg", "webp"],
-            accept_multiple_files=True, key="chat_attachments",
-            help="Supported: PDF, PNG, JPG, JPEG and WEBP. Keep each file under 15 MB."
-        )
-        if chat_files:
-            total_size = sum(file.size for file in chat_files)
-            st.caption(f"{len(chat_files)} file(s) selected · {total_size / (1024 * 1024):.1f} MB total")
-            for file in chat_files:
-                st.write(f"📎 {file.name}")
+    # -----------------------------------------------------
+    # FILE, CAMERA AND MICROPHONE INPUTS
+    # -----------------------------------------------------
+    chat_files = []
+    camera_photo = None
+    voice_recording = None
 
+    with st.expander("＋ Attach Files / Camera / Voice", expanded=False):
+
+        st.markdown("**📁 Upload documents and images**")
+        st.caption("Upload PDFs or images from your device.")
+
+        chat_files = st.file_uploader(
+            "Choose files",
+            type=["pdf", "png", "jpg", "jpeg", "webp"],
+            accept_multiple_files=True,
+            key="chat_attachments",
+            help="Supported formats: PDF, PNG, JPG, JPEG and WEBP. Maximum 15 MB per file."
+        )
+
+        st.markdown("---")
+
+        st.markdown("**📷 Take a photo using your camera**")
+        st.caption("On mobile, allow camera permission to capture a photo directly.")
+
+        camera_photo = st.camera_input(
+            "Open Camera / Capture Photo",
+            key="chat_camera"
+        )
+
+        st.markdown("---")
+
+        st.markdown("**🎤 Ask using your voice**")
+        st.caption("Record your question using your microphone.")
+
+        voice_recording = st.audio_input(
+            "Record Voice",
+            key="chat_voice"
+        )
+
+        if chat_files:
+            st.success(f"{len(chat_files)} file(s) selected.")
+
+        if camera_photo:
+            st.success("Camera photo captured successfully.")
+
+        if voice_recording:
+            st.success("Voice recording ready.")
+
+    # -----------------------------------------------------
+    # DISPLAY CHAT HISTORY
+    # -----------------------------------------------------
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
     if not st.session_state.messages:
         st.markdown("""
-            <div class="glass-card"><div class="feature-title">What would you like to learn today?</div>
-            <div class="feature-description">Ask a technical question, prepare an exam answer, or attach a PDF/image and ask questions about the material.</div></div>
+            <div class="glass-card">
+                <div class="feature-title">What would you like to learn today?</div>
+                <div class="feature-description">
+                    Type a question, upload a PDF, capture a photo,
+                    or record your voice to get started.
+                </div>
+            </div>
         """, unsafe_allow_html=True)
+
         st.markdown("**Try asking**")
+
         suggestion_cols = st.columns(3)
+
         suggestions = [
             "Explain a difficult concept simply",
             "Create 5 exam questions on DBMS",
             "Give me a step-by-step example"
         ]
+
         for suggestion_col, suggestion in zip(suggestion_cols, suggestions):
             with suggestion_col:
                 if st.button(suggestion, use_container_width=True):
                     st.session_state["suggested_chat_prompt"] = suggestion
                     st.rerun()
 
+    # -----------------------------------------------------
+    # TEXT INPUT
+    # -----------------------------------------------------
     suggested_prompt = st.session_state.pop("suggested_chat_prompt", "")
+
     user_prompt = st.chat_input("Ask Intellecta anything...")
+
     if not user_prompt and suggested_prompt:
         user_prompt = suggested_prompt
 
-    if user_prompt:
-        selected_files = chat_files if "chat_files" in locals() and chat_files else []
-        file_parts, file_names = [], []
-        total_size = sum(f.size for f in selected_files)
-        if total_size > 30 * 1024 * 1024:
-            st.error("The combined attachment size is over 30 MB. Please upload fewer or smaller files.")
-            st.stop()
+    # Allow voice-only or attachment-only questions
+    has_attachments = bool(chat_files) or camera_photo is not None or voice_recording is not None
 
-        for uploaded in selected_files:
+    if not user_prompt and has_attachments:
+        if voice_recording:
+            user_prompt = "Please listen to my voice recording, understand my question, and answer it clearly."
+        else:
+            user_prompt = "Please analyze the attached material and explain its important information."
+
+    # -----------------------------------------------------
+    # PROCESS USER INPUT
+    # -----------------------------------------------------
+    if user_prompt:
+
+        file_parts = []
+        file_names = []
+        total_size = 0
+
+        # Process uploaded files
+        for uploaded in chat_files:
+
             if uploaded.size > 15 * 1024 * 1024:
-                st.error(f"{uploaded.name} is larger than 15 MB. Please upload a smaller file.")
+                st.error(f"{uploaded.name} exceeds the 15 MB file limit.")
                 st.stop()
+
+            total_size += uploaded.size
+
             name = uploaded.name.lower()
             mime_type = uploaded.type or ""
+
             if name.endswith(".pdf"):
                 mime_type = "application/pdf"
             elif name.endswith((".jpg", ".jpeg")):
@@ -774,69 +849,208 @@ elif st.session_state.page == "AI Chatbot":
                 mime_type = "image/png"
             elif name.endswith(".webp"):
                 mime_type = "image/webp"
-            if mime_type in ["application/pdf", "image/jpeg", "image/png", "image/webp"]:
-                file_parts.append(types.Part.from_bytes(data=uploaded.getvalue(), mime_type=mime_type))
+
+            if mime_type in [
+                "application/pdf",
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+            ]:
+                file_parts.append(
+                    types.Part.from_bytes(
+                        data=uploaded.getvalue(),
+                        mime_type=mime_type
+                    )
+                )
                 file_names.append(uploaded.name)
 
+        # Process camera photo
+        if camera_photo:
+            total_size += camera_photo.size
+
+            file_parts.append(
+                types.Part.from_bytes(
+                    data=camera_photo.getvalue(),
+                    mime_type="image/jpeg"
+                )
+            )
+
+            file_names.append("Camera Photo")
+
+        # Process voice recording
+        if voice_recording:
+            total_size += voice_recording.size
+
+            audio_mime_type = voice_recording.type or "audio/wav"
+
+            file_parts.append(
+                types.Part.from_bytes(
+                    data=voice_recording.getvalue(),
+                    mime_type=audio_mime_type
+                )
+            )
+
+            file_names.append("Voice Recording")
+
+        if total_size > 30 * 1024 * 1024:
+            st.error("Total attachment size exceeds 30 MB. Please upload smaller files.")
+            st.stop()
+
+        # Save visible user message
         visible_prompt = user_prompt
+
         if file_names:
-            visible_prompt += "\n\nAttached files: " + ", ".join(file_names)
-        st.session_state.messages.append({"role": "user", "content": visible_prompt})
-        save_message(st.session_state.conversation_id, "user", visible_prompt, st.session_state.user_id)
+            visible_prompt += "\n\nAttachments: " + ", ".join(file_names)
+
+        st.session_state.messages.append({
+            "role": "user",
+            "content": visible_prompt
+        })
+
+        save_message(
+            st.session_state.conversation_id,
+            "user",
+            visible_prompt,
+            st.session_state.user_id
+        )
 
         with st.chat_message("user"):
             st.markdown(user_prompt)
-            if file_names:
-                st.caption("📎 Attached: " + ", ".join(file_names))
 
+            if file_names:
+                st.caption("📎 " + ", ".join(file_names))
+
+            if camera_photo:
+                st.image(camera_photo, width=220)
+
+            if voice_recording:
+                st.audio(voice_recording)
+
+        # -------------------------------------------------
+        # CONVERSATION CONTEXT
+        # -------------------------------------------------
         recent_messages = st.session_state.messages[-7:]
+
         conversation_context = "\n".join(
-            [f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in recent_messages[:-1]]
+            [
+                f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content']}"
+                for m in recent_messages[:-1]
+            ]
         )
+
+        # -------------------------------------------------
+        # AI RESPONSE INSTRUCTIONS
+        # -------------------------------------------------
         if st.session_state.study_mode == "Study Mode":
+
             system_prompt = f"""
 You are Intellecta, a professional academic AI study assistant.
-Answer in clear academic English for a university examination worth {st.session_state.answer_marks}.
-Use a clear definition/introduction, meaningful headings, numbered points, simple explanations,
-examples where useful, comparison tables when relevant, and a short conclusion.
-Match the depth to the marks. Avoid repetition and do not invent facts.
+
+Answer in clear academic English for a university examination
+worth {st.session_state.answer_marks}.
+
+Use:
+- Clear definition or introduction
+- Meaningful headings
+- Numbered points
+- Simple explanations
+- Examples where useful
+- Comparison tables when relevant
+- Short conclusion
+
+Match the depth to the marks.
+Avoid repetition and do not invent facts.
+
+If the user provides a voice recording, understand the spoken
+question and answer it.
+If the user provides a PDF or image, carefully analyze it.
 """
+
             max_tokens = 2200
+
         else:
+
             system_prompt = """
-You are Intellecta, a helpful, accurate and professional learning assistant.
-Explain concepts in simple language, use step-by-step reasoning and practical examples when useful.
-Use headings and bullets for readability. Be friendly, concise and honest about uncertainty.
-When files are attached, carefully inspect their contents and answer the user's specific request.
-For PDFs, use the supplied document as the primary source. For images, describe only what is relevant.
+You are Intellecta, a helpful, accurate and professional
+learning assistant.
+
+Explain concepts in simple language.
+Use step-by-step reasoning and practical examples when useful.
+Use headings and bullets for readability.
+
+When files are attached, carefully inspect their contents
+and answer the user's specific request.
+
+For PDFs, use the supplied document as the primary source.
+For images, analyze the visible content.
+For voice recordings, understand the spoken language,
+identify the user's question and answer it clearly.
+
+If the user speaks in a language other than English,
+understand the question and respond appropriately.
 """
+
             max_tokens = 1800
 
-        full_prompt = f"""{system_prompt}
+        full_prompt = f"""
+{system_prompt}
+
 Recent conversation:
 {conversation_context}
+
 Latest user question:
 {user_prompt}
-If files are attached, analyze them in the context of the latest question.
+
+Analyze all attached PDFs, images and voice recordings.
+Use the supplied material while answering the latest question.
 """
+
+        # -------------------------------------------------
+        # GENERATE GEMINI RESPONSE
+        # -------------------------------------------------
         with st.chat_message("assistant"):
+
             placeholder = st.empty()
             full_response = ""
+
             try:
+
                 stream = client.models.generate_content_stream(
-                    model=MODEL_NAME, contents=[full_prompt] + file_parts,
-                    config=types.GenerateContentConfig(temperature=0.4, max_output_tokens=max_tokens)
+                    model=MODEL_NAME,
+                    contents=[full_prompt] + file_parts,
+                    config=types.GenerateContentConfig(
+                        temperature=0.4,
+                        max_output_tokens=max_tokens
+                    )
                 )
+
                 for chunk in stream:
+
                     if chunk.text:
                         full_response += chunk.text
                         placeholder.markdown(full_response + "▌")
-                placeholder.markdown(full_response or "I couldn't generate a response. Please try again.")
+
+                placeholder.markdown(
+                    full_response or "I couldn't generate a response. Please try again."
+                )
+
                 if full_response:
-                    st.session_state.messages.append({"role": "assistant", "content": full_response})
-                    save_message(st.session_state.conversation_id, "assistant", full_response, st.session_state.user_id)
+
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": full_response
+                    })
+
+                    save_message(
+                        st.session_state.conversation_id,
+                        "assistant",
+                        full_response,
+                        st.session_state.user_id
+                    )
+
             except Exception as error:
                 st.error(f"Unable to generate response: {error}")
+
 
 
 # =========================================================
